@@ -1,0 +1,20 @@
+{
+  "name": "shouts_tests",
+  "version": "1.0.0",
+  "description": "End-to-end regression tests for the Gritaria / Shouts platform",
+  "scripts": {
+    "test": "playwright test",
+    "test:public": "playwright test tests/public/",
+    "test:auth": "playwright test tests/auth/",
+    "test:dashboard": "playwright test tests/dashboard/",
+    "test:chromium": "playwright test --project=chromium",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@playwright/test": "^1.62.0",
+    "typescript": "^7.0.2"
+  }
+}

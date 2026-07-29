@@ -1,0 +1,19 @@
+name: Nightly Regression (Prod)
+
+on:
+  schedule:
+    # 03:00 BRT (06:00 UTC) every day
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  nightly:
+    uses: ./.github/workflows/regression.yml
+    with:
+      base-url: "https://gritaria.com.br"
+      environment: "prod"
+    secrets: inherit

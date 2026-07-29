@@ -1,0 +1,72 @@
+name: Regression Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      base-url:
+        description: "Base URL to test against (e.g. https://dev.gritaria.com.br)"
+        required: false
+        default: ""
+      environment:
+        description: "Environment label for the report"
+        required: false
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+  workflow_call:
+    inputs:
+      base-url:
+        description: "Base URL to test against"
+        required: true
+        type: string
+      environment:
+        description: "Environment label"
+        required: false
+        type: string
+        default: "dev"
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  test:
+    name: Playwright (${{ inputs.environment || 'dev' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install chromium --with-deps
+
+      - name: Run tests
+        env:
+          BASE_URL: ${{ inputs.base-url || 'https://dev.gritaria.com.br' }}
+          TEST_CUSTOMER_EMAIL: ${{ secrets.TEST_CUSTOMER_EMAIL }}
+          TEST_CUSTOMER_PASSWORD: ${{ secrets.TEST_CUSTOMER_PASSWORD }}
+          TEST_PROVIDER_EMAIL: ${{ secrets.TEST_PROVIDER_EMAIL }}
+          TEST_PROVIDER_PASSWORD: ${{ secrets.TEST_PROVIDER_PASSWORD }}
+        run: npx playwright test --project=chromium
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report-${{ inputs.environment || 'dev' }}-${{ github.run_number }}
+          path: playwright-report/
+          retention-days: 14
