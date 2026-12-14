@@ -39,6 +39,7 @@ users and a random point in central Brazil, so runs don't see each other's data)
 | `coverage` | a user in an uncovered (synthetic) city queues coverage; a fake worker claims, ingests and completes it |
 | `ai-fallback` | with the local fake AI provider down, tag proposal and enrichment still return keyword tags |
 | `authz` | anonymous 401s, no cross-user account edits (IDOR), no accepting your own quote, outsiders can't read a chat or touch an order |
+| `account-delete` | SH-ACCTDELETE: delete from web settings (a wrong password shows the inline error and keeps the session); then the old access token, refresh and login are 401, the chat counterpart sees "Deleted user", re-signup with the same email works; `/account/delete` signed out shows the instructions (screenshots in `test-results/account-delete/`) |
 
 They rely on the backend's `local` profile hooks (shouts_manager CLAUDE.md, "Local stack"): the outbox (also for
 outreach SMS), the fixed local Twilio token (`LOCAL_TWILIO_AUTH_TOKEN`, `TWILIO_WEBHOOK_BASE_URL` to override), the
