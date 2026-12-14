@@ -7,10 +7,10 @@ import { Api } from './api';
  * /public/providers/highlighted 500'd (H2-only `CAST(.. AS DOUBLE)` on Postgres).
  *
  * Runs against the local stack by default. To smoke another environment: API_URL=<base> and, when its
- * gateway needs one, SHOUTS_APP_KEY=<public app key> (sent as `app-key`; never commit it), e.g.
+ * gateway needs one, SHOUTS_APP_KEY=<public app key> (sent as `x-api-key`, as the web client does; never commit it), e.g.
  *   API_URL=https://api.gritaria.com.br/sh SHOUTS_APP_KEY=... npx playwright test -c playwright.local.config.ts public-endpoints
  */
-const headers: Record<string, string> = process.env.SHOUTS_APP_KEY ? { 'app-key': process.env.SHOUTS_APP_KEY } : {};
+const headers: Record<string, string> = process.env.SHOUTS_APP_KEY ? { 'x-api-key': process.env.SHOUTS_APP_KEY } : {};
 
 test.describe('public endpoints', () => {
   test('GET /public/categories/popular is routed (not shadowed) and returns a list', async ({ request }) => {
