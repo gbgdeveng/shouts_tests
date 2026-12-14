@@ -1,0 +1,120 @@
+name: E2E core loop (local stack)
+
+# SH-E2ELOCAL: boots the local stack (PostGIS + shouts_manager in profile `local`, no AWS + shouts_web dev server)
+# from the sibling repos and runs the core-loop smoke (tests/e2e-local). Never touches AWS or a deployed env.
+#
+# Needs the repository secret SHOUTS_REPOS_TOKEN: a fine-grained token with read-only "Contents" access to
+# TheNeedyverse/shouts_manager and TheNeedyverse/shouts_web (private, different owner). Without it the job
+# skips with a notice instead of failing.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      manager-ref:
+        description: "shouts_manager ref"
+        required: false
+        default: "main"
+      web-ref:
+        description: "shouts_web ref"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-local-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-loop:
+    name: Core loop on the local stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HAS_REPOS_TOKEN: ${{ secrets.SHOUTS_REPOS_TOKEN != '' }}
+      SHOUTS_PG_PORT: "5432"
+      SHOUTS_API_PORT: "8080"
+      SHOUTS_WEB_PORT: "8081"
+      SHOUTS_LOCAL_TIMEOUT: "900"
+    steps:
+      - name: Skip without SHOUTS_REPOS_TOKEN
+        if: env.HAS_REPOS_TOKEN != 'true'
+        run: echo "::notice title=e2e-local skipped::Add the SHOUTS_REPOS_TOKEN secret (read access to TheNeedyverse/shouts_manager and shouts_web) to run the local-stack E2E."
+
+      - name: Checkout shouts_tests
+        if: env.HAS_REPOS_TOKEN == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: shouts_tests
+
+      - name: Checkout shouts_manager
+        if: env.HAS_REPOS_TOKEN == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: TheNeedyverse/shouts_manager
+          ref: ${{ inputs.manager-ref || 'main' }}
+          token: ${{ secrets.SHOUTS_REPOS_TOKEN }}
+          path: shouts_manager
+
+      - name: Checkout shouts_web
+        if: env.HAS_REPOS_TOKEN == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: TheNeedyverse/shouts_web
+          ref: ${{ inputs.web-ref || 'main' }}
+          token: ${{ secrets.SHOUTS_REPOS_TOKEN }}
+          path: shouts_web
+
+      - name: Setup Java 21
+        if: env.HAS_REPOS_TOKEN == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: shouts_manager/pom.xml
+
+      - name: Setup Node.js
+        if: env.HAS_REPOS_TOKEN == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            shouts_tests/package-lock.json
+            shouts_web/package-lock.json
+
+      - name: Install test dependencies
+        if: env.HAS_REPOS_TOKEN == 'true'
+        working-directory: shouts_tests
+        run: |
+          npm ci
+          npx playwright install chromium --with-deps
+
+      - name: Start the local stack
+        if: env.HAS_REPOS_TOKEN == 'true'
+        run: make -C shouts_manager local-up
+
+      - name: Run the core-loop E2E
+        if: env.HAS_REPOS_TOKEN == 'true'
+        working-directory: shouts_tests
+        run: npm run test:e2e-local
+
+      - name: Upload report and stack logs
+        if: always() && env.HAS_REPOS_TOKEN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-local-${{ github.run_number }}
+          path: |
+            shouts_tests/playwright-report-local/
+            shouts_tests/test-results/
+            shouts_manager/.local/*.log
+          retention-days: 14
+
+      - name: Stop the local stack
+        if: always() && env.HAS_REPOS_TOKEN == 'true'
+        run: make -C shouts_manager local-down

@@ -10,11 +10,13 @@
     "test:chromium": "playwright test --project=chromium",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "test:e2e-local": "playwright test -c playwright.local.config.ts"
   },
   "license": "ISC",
   "devDependencies": {
     "@playwright/test": "^1.62.0",
+    "@types/node": "^22.20.8",
     "typescript": "^7.0.2"
   }
 }
