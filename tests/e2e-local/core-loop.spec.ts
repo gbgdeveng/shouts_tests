@@ -62,22 +62,14 @@ async function registerViaWeb(page: Page, api: Api, user: typeof customer) {
   });
   await page.getByPlaceholder('••••••').fill(code);
   await page.getByText(/^(enviar|submit)$/i).last().click();
-  // Expected: a client-side redirect to the dashboard once both are verified.
-  // TODO(web-verify-bounce): shouts_web sends a freshly verified user back to /verify-email (its auth state still
-  // has emailVerified=false after the link verification), and "Já verifiquei meu e-mail" then loops to
-  // /verify-phone. A full reload re-reads /users/me and recovers. Remove this workaround once the web is fixed.
-  const leftVerify = await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 10_000 })
-    .toMatch(/^\/(dashboard|explore)/)
-    .then(() => true, () => false);
-  if (!leftVerify) {
-    test.info().annotations.push({
-      type: 'known-bug',
-      description: `web-verify-bounce: after phone verification ${user.email} landed on ${new URL(page.url()).pathname}; reloaded`,
-    });
-    await page.goto('/dashboard/shouts');
-    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toMatch(/^\/dashboard/);
-  }
+  // SH-FLOWFIX: a freshly verified user is routed client-side to the dashboard (providers: /explore) with no
+  // reload, and never bounced back to /verify-email.
+  await expect
+    .poll(() => new URL(page.url()).pathname, { timeout: 15_000, message: `${user.email} left the verify screens` })
+    .toMatch(/^\/(dashboard|explore)/);
+  // Hold for a moment: the old bug re-routed to /verify-email after the first landing.
+  await page.waitForTimeout(2_000);
+  expect(new URL(page.url()).pathname, 'not bounced back to a verify screen').not.toMatch(/^\/verify-/);
 }
 
 test('core loop: register -> shout -> match/invite -> quote -> accept -> order -> complete -> review -> notifications', async ({ browser, request }) => {
@@ -138,6 +130,15 @@ test('core loop: register -> shout -> match/invite -> quote -> accept -> order -
     await api.call('POST', `/shouts/${shoutId}/invite`, { token: c.token, body: { providerId: p.userId }, expect: [204] });
   });
 
+  // 4b. SH-FLOWFIX: inviting an already-matched provider moves the shout from "recommended" to the invite inbox.
+  await test.step('invite is in the provider inbox (API + web)', async () => {
+    expect(hasShout(await api.call('GET', '/shouts/invites/mine', { token: p.token })), 'in invites/mine').toBe(true);
+    expect(hasShout(await api.call('GET', '/shouts/recommended/mine', { token: p.token })), 'left recommended/mine').toBe(false);
+    await providerPage.goto('/dashboard/work');
+    await providerPage.getByText(/^(solicitação|invite)$/i).first().click();
+    await expect(providerPage.getByText(SHOUT.title).first()).toBeVisible({ timeout: 60_000 });
+  });
+
   // 5. Provider quotes.
   const quoteId = await test.step('provider quotes (API)', async () => {
     const quote = await api.call('POST', `/shouts/${shoutId}/quotes`, {
@@ -150,9 +151,8 @@ test('core loop: register -> shout -> match/invite -> quote -> accept -> order -
   await test.step('customer accepts the quote (web)', async () => {
     await customerPage.goto(`/dashboard/shouts/${shoutId}`);
     await expect(customerPage.getByText(SHOUT.title).first()).toBeVisible({ timeout: 60_000 });
-    // The quote card's accept control is an icon-only Pressable with no text or accessibility label, so it is
-    // found by its lucide "check" icon. TODO(web-a11y): give it an accessibilityLabel and select by role/name.
-    await customerPage.locator('div[tabindex="0"]:has(> svg path[d="M20 6 9 17l-5-5"])').first().click();
+    // SH-FLOWFIX REQ-2: the quote card's icon-only accept control has an accessible name.
+    await customerPage.getByRole('button', { name: /^(aceitar orçamento|accept quote)$/i }).first().click();
     await customerPage.getByText(/^(aceitar orçamento|accept quote)$/i).last().click();
     await Api.eventually('the quote is accepted', async () => {
       const q = await api.call('GET', `/quotes/${quoteId}`, { token: c.token });
