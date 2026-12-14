@@ -5,7 +5,7 @@ End-to-end tests for the Gritaria / Shouts platform (Playwright).
 | Suite | What it runs against | Command |
 |---|---|---|
 | Regression (`tests/auth`, `tests/dashboard`, `tests/public`) | a deployed web app (`BASE_URL`, default `http://localhost:8081`) | `npm test` |
-| **Core-loop smoke (`tests/e2e-local`)** | the **local stack**: shouts_manager in profile `local` (no AWS) + shouts_web dev server | `npm run test:e2e-local` |
+| **Local-stack E2E (`tests/e2e-local`)** | the **local stack**: shouts_manager in profile `local` (no AWS) + shouts_web dev server | `npm run test:e2e-local` |
 
 ## Core-loop smoke on the local stack (SH-E2ELOCAL)
 
@@ -26,5 +26,24 @@ Ports follow the stack: `SHOUTS_API_PORT` (8080) and `SHOUTS_WEB_PORT` (8081), o
 CI: `.github/workflows/e2e-local.yml` checks out the two sibling repos and needs the `SHOUTS_REPOS_TOKEN`
 secret (read access to TheNeedyverse/shouts_manager and shouts_web); without it the job skips with a notice.
 
-Known web issues the test works around are marked `TODO(...)` in the spec and reported as `known-bug`
+## The wider local suite (SH-E2EPLUS)
+
+Beside the core loop, `tests/e2e-local` covers the flows built since, mostly through the API (each run uses fresh
+users and a random point in central Brazil, so runs don't see each other's data):
+
+| Spec | What it checks |
+|---|---|
+| `chat-notifications` | chat both ways (delivered within the web's 5 s poll), unread counts, NEW_MESSAGE rows with `relatedChatId`; PROVIDER_INTERESTED, COMPLETION_REQUESTED, ORDER_COMPLETED, ORDER_DISPUTED/ORDER_DISPUTE_RESOLVED, ORDER_CANCELLED rows and the emails in the outbox, en-US and pt-BR |
+| `outreach` | a scraped prospect near a new shout gets the SMS with a token link, the `/p/shouts/{id}?i=` landing shows the invite, signing up with the token and becoming a provider claims it; a signed Twilio STOP suppresses the number and re-ingest skips it |
+| `escalation` | an unanswered shout's wave 2 (job run with the clock moved forward) reaches a provider and a prospect only inside the 1.5x radius, once; then the final stage |
+| `coverage` | a user in an uncovered (synthetic) city queues coverage; a fake worker claims, ingests and completes it |
+| `ai-fallback` | with the local fake AI provider down, tag proposal and enrichment still return keyword tags |
+| `authz` | anonymous 401s, no cross-user account edits (IDOR), no accepting your own quote, outsiders can't read a chat or touch an order |
+
+They rely on the backend's `local` profile hooks (shouts_manager CLAUDE.md, "Local stack"): the outbox (also for
+outreach SMS), the fixed local Twilio token (`LOCAL_TWILIO_AUTH_TOKEN`, `TWILIO_WEBHOOK_BASE_URL` to override), the
+job trigger `POST /internal/local/jobs/escalation`, the always-down fake AI and the `00xxxxxx` synthetic-city CEPs.
+Run one spec: `npx playwright test -c playwright.local.config.ts outreach`.
+
+Known web issues the tests work around are marked `TODO(...)` in the spec and reported as `known-bug`
 annotations in the report.

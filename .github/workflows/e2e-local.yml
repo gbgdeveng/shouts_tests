@@ -1,7 +1,7 @@
 name: E2E core loop (local stack)
 
 # SH-E2ELOCAL: boots the local stack (PostGIS + shouts_manager in profile `local`, no AWS + shouts_web dev server)
-# from the sibling repos and runs the core-loop smoke (tests/e2e-local). Never touches AWS or a deployed env.
+# from the sibling repos and runs the local-stack E2E suite (tests/e2e-local: core loop + SH-E2EPLUS specs). Never touches AWS or a deployed env.
 #
 # Needs the repository secret SHOUTS_REPOS_TOKEN: a fine-grained token with read-only "Contents" access to
 # TheNeedyverse/shouts_manager and TheNeedyverse/shouts_web (private, different owner). Without it the job
@@ -99,7 +99,7 @@ jobs:
         if: env.HAS_REPOS_TOKEN == 'true'
         run: make -C shouts_manager local-up
 
-      - name: Run the core-loop E2E
+      - name: Run the local-stack E2E suite
         if: env.HAS_REPOS_TOKEN == 'true'
         working-directory: shouts_tests
         run: npm run test:e2e-local

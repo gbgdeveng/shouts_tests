@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * End-to-end smoke of the core loop against the LOCAL stack (shouts_manager `make local-up`: PostGIS + backend in
+ * End-to-end suite (core loop + SH-E2EPLUS specs) against the LOCAL stack (shouts_manager `make local-up`: PostGIS + backend in
  * profile `local` with no AWS + shouts_web dev server). Run: `npm run test:e2e-local`.
  *   SHOUTS_WEB_PORT (8081) / BASE_URL: the web app.  SHOUTS_API_PORT (8080) / API_URL: the backend.
  */

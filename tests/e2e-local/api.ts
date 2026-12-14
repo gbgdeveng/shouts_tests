@@ -1,3 +1,4 @@
+import { createHmac, randomUUID } from 'node:crypto';
 import { APIRequestContext, expect } from '@playwright/test';
 
 export const API_URL = process.env.API_URL || `http://localhost:${process.env.SHOUTS_API_PORT || '8080'}`;
@@ -46,8 +47,100 @@ export class Api {
     return (text && (text.startsWith('{') || text.startsWith('[')) ? JSON.parse(text) : text) as T;
   }
 
-  async register(user: { name: string; email: string; phone: string; cpf: string }): Promise<void> {
-    await this.call('POST', '/public/users', { body: { ...user, password: PASSWORD, locale: 'pt-BR' }, expect: [201] });
+  async register(user: { name: string; email: string; phone: string; cpf: string; locale?: string; inviteToken?: string }): Promise<void> {
+    await this.call('POST', '/public/users', { body: { locale: 'pt-BR', ...user, password: PASSWORD }, expect: [201] });
+  }
+
+  /** An internal (/internal/*) call with the local internal key; returns status and parsed body. */
+  async internal<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
+    const res = await this.request.fetch(`${API_URL}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Api-Key': INTERNAL_KEY },
+      data: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { status: res.status(), body: (text && /^[[{]/.test(text) ? JSON.parse(text) : text) as T };
+  }
+
+  /** The raw status of an unauthenticated or cross-user call (no assertion). */
+  async status(method: string, path: string, opts: { token?: string; body?: unknown } = {}): Promise<number> {
+    const res = await this.request.fetch(`${API_URL}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+      data: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    });
+    return res.status();
+  }
+
+  /** Registers, verifies the email through the outbox link, logs in. */
+  async newUser(label: string, opts: { locale?: string; inviteToken?: string } = {}): Promise<TestUser> {
+    const id = uniq();
+    const user = {
+      name: `${label} ${id.slice(-4)}`,
+      email: `${label.toLowerCase().replace(/\W+/g, '.')}.${id}@local.gritaria.test`,
+      phone: randomBrMobile().slice(3), // national format, as the web form sends it
+      cpf: randomCpf(),
+      locale: opts.locale ?? 'pt-BR',
+      ...(opts.inviteToken ? { inviteToken: opts.inviteToken } : {}),
+    };
+    await this.register(user);
+    const token = await Api.eventually(`the verification email for ${user.email}`, async () => {
+      const mail = (await this.outbox(user.email)).find((m) => /verify-email\?token=/.test(m.body));
+      return mail?.body.match(/verify-email\?token=([\w-]+)/)?.[1];
+    });
+    await this.call('GET', `/public/users/auth/email/verify?token=${token}`);
+    const session = await this.login(user.email);
+    return { ...user, ...session };
+  }
+
+  /** Turns a user into an available provider with one tag and a service area. */
+  async makeProvider(u: Session, at: LatLng, opts: { radiusKm?: number; tag?: string } = {}): Promise<void> {
+    await this.call('PUT', '/users', { token: u.token, body: { isProvider: true } });
+    await this.call('PUT', '/users/me/provider-profile', {
+      token: u.token,
+      body: {
+        fantasyName: 'Prestador E2E', availabilityStatus: 'AVAILABLE',
+        serviceCenterLat: at.lat, serviceCenterLng: at.lng, serviceRadiusKm: opts.radiusKm ?? 30,
+      },
+    });
+    await this.call('POST', '/users/me/provider-profile/tags', { token: u.token, body: { tagName: opts.tag ?? 'Plumbing' } });
+  }
+
+  /** Creates a shout tagged by the (AI-free) enrichment; "plumbing" in the text yields the Plumbing tag. */
+  async createShout(c: Session, at: LatLng, title = `Vazamento ${uniq().slice(-6)}`): Promise<{ id: string; title: string }> {
+    const description = 'Preciso de plumbing para consertar um vazamento na pia da cozinha.';
+    const enriched = await this.call('POST', '/shouts/enrich', { token: c.token, body: { title, description, locale: 'pt-BR' } });
+    const tagIds: string[] = [...enriched.suggestedTags.selected, ...enriched.suggestedTags.optional].map((t: any) => t.id);
+    expect(tagIds.length, 'enrichment proposed at least one tag').toBeGreaterThan(0);
+    const shout = await this.call('POST', '/shouts', {
+      token: c.token,
+      body: { title, description, tagIds, locationLat: at.lat, locationLng: at.lng, locationLabel: 'E2E', budgetMin: 100, budgetMax: 300 },
+      expect: [201],
+    });
+    return { id: shout.id, title };
+  }
+
+  /** Invite -> quote -> accept: returns the task order. */
+  async orderFor(c: Session, p: Session, shoutId: string): Promise<{ id: string; quoteId: string }> {
+    await this.call('POST', `/shouts/${shoutId}/invite`, { token: c.token, body: { providerId: p.userId }, expect: [204] });
+    const quote = await this.call('POST', `/shouts/${shoutId}/quotes`, { token: p.token, body: { price: 200, message: 'Posso ir amanhã.' }, expect: [201] });
+    await this.call('PUT', `/quotes/${quote.id}/accept`, { token: c.token });
+    const order = await Api.eventually('a task order for the shout', async () => {
+      const orders: any[] = await this.call('GET', '/task-orders', { token: c.token });
+      return orders.find((o) => o.shoutId === shoutId);
+    });
+    return { id: order.id, quoteId: quote.id };
+  }
+
+  async notifications(s: Session): Promise<any[]> {
+    const r = await this.call('GET', '/notifications', { token: s.token });
+    return Array.isArray(r) ? r : (r.items ?? r.notifications ?? []);
+  }
+
+  /** Polls until the user has a notification row of `type` (optionally matching `pred`). */
+  async notification(s: Session, type: string, pred: (n: any) => boolean = () => true): Promise<any> {
+    return Api.eventually(`a ${type} notification`, async () =>
+      (await this.notifications(s)).find((n) => n.type === type && pred(n)));
   }
 
   async login(email: string): Promise<Session> {
@@ -80,4 +173,46 @@ export class Api {
       await new Promise((r) => setTimeout(r, 500));
     }
   }
+}
+
+export interface LatLng { lat: number; lng: number }
+export interface TestUser extends Session { name: string; email: string; phone: string; cpf: string; locale: string }
+
+/** A short unique id for names, emails and place ids. */
+export function uniq(): string {
+  return `${Date.now()}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+}
+
+/** A random Brazilian mobile in E.164 (+55 11 9xxxx-xxxx). */
+export function randomBrMobile(): string {
+  return `+55119${Math.floor(Math.random() * 1e8).toString().padStart(8, '0')}`;
+}
+
+/**
+ * A random point in a wide, unseeded box of central Brazil (5-15 S, 45-55 W) (no local seed data there), so each run's matching,
+ * prospect fallback and escalation see only what that run created.
+ */
+export function remotePoint(): LatLng {
+  return { lat: -5 - Math.random() * 10, lng: -45 - Math.random() * 10 };
+}
+
+/** `p` moved `km` north (1 degree of latitude ~ 111.2 km). */
+export function north(p: LatLng, km: number): LatLng {
+  return { lat: p.lat + km / 111.2, lng: p.lng };
+}
+
+/** A unique Google place id for the fake scraper source. */
+export function placeId(): string {
+  return `e2e-place-${randomUUID()}`;
+}
+
+/** The local profile's Twilio auth token (shouts_manager %local.twilio.auth-token). Not a secret. */
+export const LOCAL_TWILIO_TOKEN = process.env.LOCAL_TWILIO_AUTH_TOKEN || 'local-twilio-auth-token';
+/** What the backend computes signatures over (%local.twilio.webhook-base-url = http://localhost:<port>). */
+export const TWILIO_BASE_URL = process.env.TWILIO_WEBHOOK_BASE_URL || API_URL;
+
+/** X-Twilio-Signature: base64(HMAC-SHA1(token, url + each param name+value, sorted by name)). */
+export function twilioSignature(url: string, params: Record<string, string>, token = LOCAL_TWILIO_TOKEN): string {
+  const data = Object.keys(params).sort().reduce((acc, k) => acc + k + params[k], url);
+  return createHmac('sha1', token).update(data, 'utf8').digest('base64');
 }
