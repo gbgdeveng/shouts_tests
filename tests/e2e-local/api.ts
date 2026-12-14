@@ -32,12 +32,17 @@ export interface Session {
 export class Api {
   constructor(private readonly request: APIRequestContext) {}
 
-  async call<T = any>(method: string, path: string, opts: { token?: string; body?: unknown; expect?: number[] } = {}): Promise<T> {
+  async call<T = any>(
+    method: string,
+    path: string,
+    opts: { token?: string; body?: unknown; expect?: number[]; headers?: Record<string, string> } = {},
+  ): Promise<T> {
     const res = await this.request.fetch(`${API_URL}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
         ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+        ...(opts.headers ?? {}),
       },
       data: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     });
