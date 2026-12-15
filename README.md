@@ -35,6 +35,7 @@ users and a random point in central Brazil, so runs don't see each other's data)
 |---|---|
 | `chat-notifications` | chat both ways (delivered within the web's 5 s poll), unread counts, NEW_MESSAGE rows with `relatedChatId`; PROVIDER_INTERESTED, COMPLETION_REQUESTED, ORDER_COMPLETED, ORDER_DISPUTED/ORDER_DISPUTE_RESOLVED, ORDER_CANCELLED rows and the emails in the outbox, en-US and pt-BR |
 | `outreach` | a scraped prospect near a new shout gets the SMS with a token link, the `/p/shouts/{id}?i=` landing shows the invite, signing up with the token and becoming a provider claims it; a signed Twilio STOP suppresses the number and re-ingest skips it |
+| `outreach-test-mode` | skipped unless `OUTREACH_TEST_RECIPIENT` is set (see below): every outreach SMS goes to the test phone, the invite prefills that phone, and its opt-out or failed delivery doesn't suppress the prospects |
 | `escalation` | an unanswered shout's wave 2 (job run with the clock moved forward) reaches a provider and a prospect only inside the 1.5x radius, once; then the final stage |
 | `coverage` | a user in an uncovered (synthetic) city queues coverage; a fake worker claims, ingests and completes it |
 | `ai-fallback` | with the local fake AI provider down, tag proposal and enrichment still return keyword tags |
@@ -45,6 +46,18 @@ They rely on the backend's `local` profile hooks (shouts_manager CLAUDE.md, "Loc
 outreach SMS), the fixed local Twilio token (`LOCAL_TWILIO_AUTH_TOKEN`, `TWILIO_WEBHOOK_BASE_URL` to override), the
 job trigger `POST /internal/local/jobs/escalation`, the always-down fake AI and the `00xxxxxx` synthetic-city CEPs.
 Run one spec: `npx playwright test -c playwright.local.config.ts outreach`.
+
+### Outreach test mode
+
+The backend must start in test mode, with its Twilio client pointed at the spec's fake Twilio (`FAKE_TWILIO_PORT`,
+8099). Run only this spec against it: the others read SMS from the outbox. Use a fake number.
+
+```bash
+export OUTREACH_TEST_RECIPIENT=+5511900000000
+PROSPECTIVE_OUTREACH_SENDER=twilio TWILIO_API_BASE_URL=http://127.0.0.1:8099 TWILIO_ACCOUNT_SID=ACfake \
+  TWILIO_MESSAGING_SERVICE_SID=MGfake SHOUTS_LOCAL_NO_WEB=1 make -C ../shouts_manager local-up
+npx playwright test -c playwright.local.config.ts outreach-test-mode
+```
 
 Known web issues the tests work around are marked `TODO(...)` in the spec and reported as `known-bug`
 annotations in the report.
