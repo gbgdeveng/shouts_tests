@@ -1,14 +1,25 @@
 import { expect, test } from '@playwright/test';
-import { Api, north, placeId, randomBrMobile, remotePoint } from './api';
+import { Api, LatLng, north, placeId, randomBrMobile } from './api';
 
 /**
  * SH-E2EPLUS 4 (SH-ESCALATE): a shout nobody answered is escalated by the job (run on demand locally with its
  * clock moved forward). Wave 2 widens every radius by 1.5x: a provider 13 km away with a 10 km area, and a prospect
  * 40 km away (beyond the 30 km first pass, inside 45 km), are only reached by the second wave. Each stage runs once.
  */
+
+// Amazonas, 2-8 S 58-68 W, used by no other spec. A new prospect is also texted for any older open shout within 30 km,
+// and then no longer for this one: on a long-lived database the shouts left open in the shared area broke 1 run in 5.
+const ownArea = (): LatLng => ({ lat: -2 - Math.random() * 6, lng: -58 - Math.random() * 10 });
+
+let cancelShout: (() => Promise<unknown>) | undefined;
+test.afterEach(async () => {
+  await cancelShout?.();
+  cancelShout = undefined;
+});
+
 test('escalation: wave 2 reaches a wider radius once; the final stage follows', async ({ request }) => {
   const api = new Api(request);
-  const at = remotePoint();
+  const at = ownArea();
   const runJob = async (advanceMinutes: number) => {
     const r = await api.internal('POST', `/internal/local/jobs/escalation?advanceMinutes=${advanceMinutes}`);
     expect(r.status, JSON.stringify(r.body).slice(0, 300)).toBe(200);
@@ -27,6 +38,7 @@ test('escalation: wave 2 reaches a wider radius once; the final stage follows', 
 
   const c = await api.newUser('Customer');
   const shout = await api.createShout(c, at);
+  cancelShout = () => api.call('PATCH', `/shouts/${shout.id}`, { token: c.token, body: { status: 'CANCELLED' } });
 
   // First pass (matching on create): nobody in range. Give the in-process handler time to finish.
   await new Promise((r) => setTimeout(r, 3_000));
