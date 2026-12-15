@@ -198,6 +198,71 @@ test('no answer from our server at all: the customer still gets the form', async
   await expect(page.getByTestId('late-ai')).toContainText('Sem sugestões desta vez');
 });
 
+test('more tags: search with the keyboard; a late AI answer keeps the customer\'s picks', async ({ browser, request }) => {
+  const api = new Api(request);
+  const haircut = (await api.call<any[]>('GET', '/public/tags?locale=pt-BR&q=cabel&limit=10')).find((t) => t.name.toLowerCase() === 'haircut')!;
+  await fakeAi(api, after(9000), after(100));
+  const page = await openCreate(browser);
+  const tagRequests: string[] = [];
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/public/tags') tagRequests.push(r.url()); });
+  await writeNeed(page, newText());
+  await page.getByTestId('basics-next').click();
+  await page.getByText('Mais opções').click();
+  await expect(page.getByTestId(/^tag-option-/)).toHaveCount(10);
+  await page.getByTestId('tag-picker-search').focus();
+  await page.keyboard.type('cabel');
+  const result = page.getByTestId(`tag-option-${haircut.id}`);
+  await expect(result).toHaveText('Corte de Cabelo');
+  for (let i = 0; i < 12 && !(await result.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId(`tag-picked-${haircut.id}`)).toBeVisible();
+
+  await page.getByTestId('use-late-ai').click({ timeout: 15_000 });
+  const suggested = page.getByTestId('suggested-tags').getByRole('checkbox');
+  await expect(suggested.first()).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId(/^tag-picked-/)).toHaveCount(1);
+  await suggested.first().click(); // the customer may still take one
+  await expect(page.getByTestId(/^tag-picked-/)).toHaveCount(2);
+  const shout = await post(page, api, customer);
+  expect(shout.sentTagIds).toHaveLength(2);
+  expect(shout.sentTagIds).toContain(haircut.id);
+  expect(tagRequests.length).toBeGreaterThan(0);
+  expect(tagRequests.filter((url) => !new URL(url).searchParams.has('limit')), 'no request for the whole catalog').toEqual([]);
+});
+
+for (const [width, height] of [[390, 760], [1280, 900]]) {
+  test(`every step starts at the same place in the top half (${width} px)`, async ({ browser, request }) => {
+    const api = new Api(request);
+    await fakeAi(api, after(100));
+    const page = await openCreate(browser, 'PTBR', width);
+    const box = async (step: string) => {
+      const b = (await page.getByTestId(step).boundingBox())!;
+      return { x: b.x, y: b.y, width: b.width };
+    };
+    await expect(page.getByTestId('create-shout-intent')).toBeVisible();
+    const first = await box('create-shout-intent');
+    expect(first.y).toBeLessThan(height / 3);
+    if (width < 600) {
+      // With a phone keyboard open, the text box and the button are still on the screen
+      await page.setViewportSize({ width, height: 430 });
+      expect(await box('create-shout-intent')).toEqual(first);
+      await expect(page.getByPlaceholder(TEXT.PTBR.intent)).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText('Próximo →')).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width, height });
+    }
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-0-text-pt-${width}.png` });
+    await writeNeed(page, newText());
+    expect(await box('create-shout-basics')).toEqual(first);
+    await expect(page.getByTestId('ai-status')).toHaveText('Sugestões prontas.');
+    await page.getByTestId('basics-next').click();
+    await expect(page.getByTestId('create-shout-question')).toBeVisible();
+    expect(await box('create-shout-question')).toEqual(first);
+    await page.getByText('Próximo →').click();
+    await expect(page.getByTestId('create-shout-form')).toBeVisible();
+    expect(await box('create-shout-form')).toEqual(first);
+  });
+}
+
 test.describe('API', () => {
   test.skip(OLD_BACKEND, 'the old backend makes the calls one after the other');
 
@@ -261,6 +326,14 @@ test('screenshots', async ({ browser, request }) => {
       await shot('6-question');
       await page.getByText(TEXT[lang].next).click();
       await shot('7-form');
+      await page.getByText(lang === 'PTBR' ? 'Mais opções' : 'More options').click();
+      await expect(page.getByTestId(/^tag-option-/)).toHaveCount(10);
+      await page.getByTestId('tag-picker').scrollIntoViewIfNeeded();
+      await shot('8-tags');
+      await page.getByTestId('tag-picker-search').fill(lang === 'PTBR' ? 'cabel' : 'hair');
+      await expect(page.getByText(lang === 'PTBR' ? 'Resultados' : 'Results')).toBeVisible();
+      await expect(page.getByTestId(/^tag-option-/).first()).toBeVisible();
+      await shot('9-tag-search');
       await page.context().close();
     }
   }
