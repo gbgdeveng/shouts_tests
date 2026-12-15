@@ -98,6 +98,15 @@ export class Api {
     return { ...user, ...session };
   }
 
+  /** Verifies the phone with the code from the outbox; the web app sends unverified users to /verify-phone. */
+  async verifyPhone(u: TestUser): Promise<void> {
+    const digits = u.phone.replace(/\D/g, '');
+    await this.call('POST', '/users/auth/phone/send-code', { token: u.token });
+    const code = await Api.eventually('the SMS code', async () =>
+      (await this.outbox()).find((m) => m.channel === 'sms' && m.to.replace(/\D/g, '').endsWith(digits))?.body.match(/\b(\d{6})\b/)?.[1]);
+    await this.call('POST', '/users/auth/phone/verify', { token: u.token, body: { code } });
+  }
+
   /** Turns a user into an available provider with one tag and a service area. */
   async makeProvider(u: Session, at: LatLng, opts: { radiusKm?: number; tag?: string } = {}): Promise<void> {
     await this.call('PUT', '/users', { token: u.token, body: { isProvider: true } });

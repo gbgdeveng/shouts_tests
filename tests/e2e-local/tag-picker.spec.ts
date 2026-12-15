@@ -12,14 +12,6 @@ interface Tag { id: string; name: string; localizedName?: string | null }
 
 const tags = (api: Api, query: string) => api.call<Tag[]>('GET', `/public/tags?${query}`);
 
-async function verifyPhone(api: Api, u: TestUser): Promise<void> {
-  const digits = u.phone.replace(/\D/g, '');
-  await api.call('POST', '/users/auth/phone/send-code', { token: u.token });
-  const code = await Api.eventually('the SMS code', async () =>
-    (await api.outbox()).find((m) => m.channel === 'sms' && m.to.replace(/\D/g, '').endsWith(digits))?.body.match(/\b(\d{6})\b/)?.[1]);
-  await api.call('POST', '/users/auth/phone/verify', { token: u.token, body: { code } });
-}
-
 async function openProfile(browser: Browser, user: TestUser, lang: 'PTBR' | 'ENUS'): Promise<{ page: Page; tagRequests: string[] }> {
   const context = await browser.newContext({ locale: lang === 'PTBR' ? 'pt-BR' : 'en-US' });
   await context.addInitScript((l) => localStorage.setItem('shouts_locale', l), lang);
@@ -59,7 +51,7 @@ test('API: the full list stays; sample and search are bounded, bilingual and lea
 test('Web: search, pick and remove with the keyboard, save, reload', async ({ browser, request }) => {
   const api = new Api(request);
   const user = await api.newUser('TagPicker');
-  await verifyPhone(api, user);
+  await api.verifyPhone(user);
   await api.makeProvider(user, AT, { tag: 'Plumbing' });
   const [plumbing] = await tags(api, 'q=plumbing');
   const haircut = (await tags(api, 'locale=pt-BR&q=cabel')).find((t) => t.name.toLowerCase() === 'haircut')!;
@@ -102,7 +94,7 @@ test('Web: search, pick and remove with the keyboard, save, reload', async ({ br
 test('API: a profile save without a tag list keeps the tags; an empty list clears them', async ({ request }) => {
   const api = new Api(request);
   const user = await api.newUser('TagKeep');
-  await verifyPhone(api, user);
+  await api.verifyPhone(user);
   await api.makeProvider(user, AT, { tag: 'Plumbing' });
   const save = (body: object) => api.call<{ tagIds: string[] }>('PUT', '/users/me/provider-profile', { token: user.token, body });
   expect((await save({ serviceRadiusKm: 12 })).tagIds).toHaveLength(1);
@@ -113,7 +105,7 @@ test('API: a profile save without a tag list keeps the tags; an empty list clear
 test('Web: a profile that fails to load shows an error with retry, never an empty form', async ({ browser, request }) => {
   const api = new Api(request);
   const user = await api.newUser('TagLoadError');
-  await verifyPhone(api, user);
+  await api.verifyPhone(user);
   await api.makeProvider(user, AT, { tag: 'Plumbing' });
   const { page } = await openProfile(browser, user, 'PTBR');
 
@@ -139,7 +131,7 @@ test('Screenshots at three widths in both languages', async ({ browser, request 
   for (const lang of ['PTBR', 'ENUS'] as const) {
     // The saved language wins over the browser's, so each language needs its own user.
     const user = await api.newUser('TagShots', { locale: lang === 'PTBR' ? 'pt-BR' : 'en-US' });
-    await verifyPhone(api, user);
+    await api.verifyPhone(user);
     await api.makeProvider(user, AT, { tag: 'Plumbing' });
     const { page } = await openProfile(browser, user, lang);
     await expect(page.getByTestId('tag-picker-search')).toHaveAttribute('placeholder', lang === 'PTBR' ? 'Buscar tags' : 'Search tags');
