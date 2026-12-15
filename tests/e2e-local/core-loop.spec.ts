@@ -55,6 +55,8 @@ async function registerViaWeb(page: Page, api: Api, user: typeof customer) {
   await page.goto(new URL(link).pathname + new URL(link).search);
   // Email verified -> the app asks for the phone and "texts" a 6-digit code (also in the outbox).
   await page.waitForURL(/\/verify-phone/, { timeout: 30_000 });
+  // SMS consent (SH-ACCTDELETE): the code is only sent once the user taps "Send code".
+  await page.getByRole('button', { name: /^(enviar código|send code)$/i }).click();
   const digits = user.phone.replace(/\D/g, '');
   const code = await Api.eventually('the phone verification SMS', async () => {
     const sms = (await api.outbox()).find((m) => m.channel === 'sms' && m.to.replace(/\D/g, '').endsWith(digits));

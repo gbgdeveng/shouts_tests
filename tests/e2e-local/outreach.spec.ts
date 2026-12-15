@@ -5,7 +5,8 @@ import { API_URL, Api, north, placeId, randomBrMobile, remotePoint, TWILIO_BASE_
  * SH-E2EPLUS 3 (SH-DISPATCH D3/D4): a scraped prospect near a new shout gets an SMS (local outbox) with a token
  * link; the landing page shows the invite; signing up with the token and creating a provider profile claims it
  * (the shout lands in the new provider's assignments). A signed inbound STOP suppresses another prospect's number,
- * and re-ingesting that number is skipped.
+ * and re-ingesting that number is skipped. The prospects are ingested after the shout, so they reach it through
+ * prospect-side matching once tagged.
  */
 test('prospect outreach: SMS -> landing -> claim; STOP suppresses; re-ingest skips', async ({ request, page }) => {
   const api = new Api(request);
@@ -19,14 +20,16 @@ test('prospect outreach: SMS -> landing -> claim; STOP suppresses; re-ingest ski
   });
   const nameA = business('A');
 
+  // The shout comes first: ingested prospects are tagged asynchronously and then matched with the newest open shouts
+  // nearby (SH-SCRAPEFLOW prospect-side matching), so this run's shout wins over any other open shout within 30 km.
+  const c = await api.newUser('Customer');
+  const shout = await api.createShout(c, at);
+
   const ingest = await api.internal('POST', '/internal/prospective-providers/ingest', [
     prospect(nameA, phoneA, 2), prospect(business('B'), phoneB, 3),
   ]);
   expect(ingest.status).toBe(200);
   expect(ingest.body.ingested).toBe(2);
-
-  const c = await api.newUser('Customer');
-  const shout = await api.createShout(c, at);
 
   const smsTo = async (phone: string) =>
     (await api.outbox(phone)).find((m) => m.channel === 'sms' && m.body.includes(`/p/shouts/${shout.id}?i=`));

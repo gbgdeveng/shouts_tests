@@ -109,6 +109,8 @@ test('web: signing up in English stores en-US; switching to PT in the app makes 
     (await api.outbox(user.email)).find((m) => /verify-email\?token=/.test(m.body))?.body.match(/https?:\/\/\S+\/verify-email\?token=[\w-]+/)?.[0]);
   await page.goto(new URL(link).pathname + new URL(link).search);
   await page.waitForURL(/\/verify-phone/, { timeout: 30_000 });
+  // SMS consent (SH-ACCTDELETE): the code is only sent once the user taps "Send code".
+  await page.getByRole('button', { name: /^(enviar código|send code)$/i }).click();
   const digits = user.phone.replace(/\D/g, '');
   const code = await Api.eventually('the phone verification SMS', async () =>
     (await api.outbox()).find((m) => m.channel === 'sms' && m.to.replace(/\D/g, '').endsWith(digits))?.body.match(/\b(\d{6})\b/)?.[1]);
