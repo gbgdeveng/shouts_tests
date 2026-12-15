@@ -99,6 +99,40 @@ test('Web: search, pick and remove with the keyboard, save, reload', async ({ br
   await page.context().close();
 });
 
+test('API: a profile save without a tag list keeps the tags; an empty list clears them', async ({ request }) => {
+  const api = new Api(request);
+  const user = await api.newUser('TagKeep');
+  await verifyPhone(api, user);
+  await api.makeProvider(user, AT, { tag: 'Plumbing' });
+  const save = (body: object) => api.call<{ tagIds: string[] }>('PUT', '/users/me/provider-profile', { token: user.token, body });
+  expect((await save({ serviceRadiusKm: 12 })).tagIds).toHaveLength(1);
+  expect((await save({ serviceRadiusKm: 12, tagIds: null })).tagIds).toHaveLength(1);
+  expect((await save({ tagIds: [] })).tagIds).toEqual([]);
+});
+
+test('Web: a profile that fails to load shows an error with retry, never an empty form', async ({ browser, request }) => {
+  const api = new Api(request);
+  const user = await api.newUser('TagLoadError');
+  await verifyPhone(api, user);
+  await api.makeProvider(user, AT, { tag: 'Plumbing' });
+  const { page } = await openProfile(browser, user, 'PTBR');
+
+  const profile = `${API_URL}/users/me/provider-profile`;
+  const saves: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'PUT') saves.push(r.url()); });
+  await page.route(profile, (route) => (route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"X","message":"x"}' })
+    : route.continue()));
+  await page.reload();
+  await expect(page.getByTestId('profile-load-error')).toContainText('Não foi possível carregar seu perfil.');
+  await expect(page.getByTestId('tag-picker')).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-PTBR-load-error.png` });
+  await page.unroute(profile);
+  await page.getByTestId('profile-load-retry').click();
+  await expect(page.getByTestId(/^tag-picked-/)).toHaveText(['Encanamento']);
+  expect(saves.filter((u) => u.includes('provider-profile'))).toEqual([]);
+});
+
 test('Screenshots at three widths in both languages', async ({ browser, request }) => {
   test.skip(!SHOTS, 'set TAG_PICKER_SHOTS');
   const api = new Api(request);
