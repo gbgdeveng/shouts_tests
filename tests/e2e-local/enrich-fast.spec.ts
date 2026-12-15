@@ -1,5 +1,5 @@
 import { Browser, expect, Page, test } from '@playwright/test';
-import { Api, API_URL, PASSWORD, Session } from './api';
+import { Api, API_URL, PASSWORD, TestUser } from './api';
 
 /**
  * SH-ENRICHFAST: the customer answers the basic questions while the AI works. Uses the backend's fake AI service
@@ -10,7 +10,6 @@ import { Api, API_URL, PASSWORD, Session } from './api';
 
 const SHOTS = process.env.ENRICH_SHOTS;
 const OLD_BACKEND = !!process.env.ENRICH_OLD_BACKEND;
-const EMAIL = 'customer@local.gritaria.test';
 const TEXT = {
   PTBR: { intent: /vazamento na pia hoje/, next: 'Próximo →', wait: 'Só mais um instante…', use: 'Usar sugestões', title: /título/i },
   ENUS: { intent: /fix my water line/, next: 'Next →', wait: 'Just a moment…', use: 'Use suggestions', title: /title/i },
@@ -30,7 +29,7 @@ async function fakeAi(api: Api, enrich: Part, tags: Part = enrich): Promise<void
 }
 const asked = async (api: Api) => (await api.internal<{ enrich: string[]; tags: string[] }>('GET', '/local/fake/ai/control')).body;
 
-async function openCreate(browser: Browser, lang: Lang = 'PTBR', width = 1280, email = EMAIL): Promise<Page> {
+async function openCreate(browser: Browser, lang: Lang = 'PTBR', width = 1280, email = customer.email): Promise<Page> {
   const context = await browser.newContext({ locale: lang === 'PTBR' ? 'pt-BR' : 'en-US', viewport: { width, height: width < 500 ? 760 : 900 } });
   await context.addInitScript((l) => localStorage.setItem('shouts_locale', l), lang);
   const page = await context.newPage();
@@ -59,7 +58,7 @@ async function answerBasics(page: Page): Promise<void> {
 const titleBox = (page: Page) => page.getByTestId('create-shout-form').getByRole('textbox').first();
 
 /** Posts, then reads the shout back through the API. */
-async function post(page: Page, api: Api, session: Session): Promise<any> {
+async function post(page: Page, api: Api, session: TestUser): Promise<any> {
   const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${API_URL}/shouts`, { timeout: 15_000 });
   await page.getByTestId('post-shout').click();
   const response = await created;
@@ -70,8 +69,15 @@ async function post(page: Page, api: Api, session: Session): Promise<any> {
   return { ...shout, sentTagIds: sent.tagIds };
 }
 
-let customer: Session;
-test.beforeEach(async ({ request }) => { customer = await new Api(request).login(EMAIL); });
+// An account of its own: the app follows the language saved on the account, and other tests change the shared one.
+let customer: TestUser;
+test.beforeAll(async ({ playwright }) => {
+  const request = await playwright.request.newContext();
+  const api = new Api(request);
+  customer = await api.newUser('EnrichFast', { locale: 'pt-BR' });
+  await api.verifyPhone(customer);
+  await request.dispose();
+});
 test.afterEach(async ({ request }) => fakeAi(new Api(request), DOWN));
 
 test('normal AI: basics at once, only the new question, form filled in, one request per text', async ({ browser, request }) => {
@@ -203,11 +209,11 @@ test.describe('API', () => {
 
   test('both calls run at the same time', async ({ request }) => {
     const api = new Api(request);
-    await fakeAi(api, after(2000), after(1500));
+    await fakeAi(api, after(4000), after(3500));
     const { body, ms } = await enrich(api);
     expect([body.source, body.suggestedTags.source]).toEqual(['ai-service', 'ai-service']);
-    expect(ms).toBeGreaterThanOrEqual(2000);
-    expect(ms).toBeLessThan(3200);
+    expect(ms).toBeGreaterThanOrEqual(4000);
+    expect(ms).toBeLessThan(6500); // one after the other: 7500 or more
   });
 
   test('one part too late: keywords for it at the 12 s limit, the other part is kept', async ({ request }) => {
