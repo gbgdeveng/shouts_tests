@@ -1,5 +1,5 @@
 import { Browser, expect, Page, test } from '@playwright/test';
-import { Api, PASSWORD, randomBrMobile, randomCpf, remotePoint, TestUser, uniq } from './api';
+import { Api, PASSWORD, randomBrMobile, remotePoint, TestUser, uniq } from './api';
 
 /**
  * SH-ACCTDELETE AC-8: in-app account deletion on the local stack.
@@ -168,7 +168,7 @@ test('delete via web settings: wrong password keeps the session; then tokens, re
   await test.step('re-signup with the same email creates a fresh account', async () => {
     const mails = async () => (await api.outbox(doomed.email)).filter((m) => /verify-email\?token=/.test(m.body));
     const before = (await mails()).length;
-    await api.register({ name: `Returning ${uniq().slice(-4)}`, email: doomed.email, phone: randomBrMobile().slice(3), cpf: randomCpf(), locale: 'en-US' });
+    await api.register({ name: `Returning ${uniq().slice(-4)}`, email: doomed.email, phone: randomBrMobile().slice(3), locale: 'en-US' });
     const token = await Api.eventually('a new verification email', async () => {
       const list = await mails();
       return list.length > before ? list[0].body.match(/verify-email\?token=([\w-]+)/)?.[1] : undefined;

@@ -6,7 +6,11 @@ export const API_URL = process.env.API_URL || `http://localhost:${process.env.SH
 export const INTERNAL_KEY = process.env.LOCAL_INTERNAL_API_KEY || 'dev-internal-key';
 export const PASSWORD = 'LocalPass123!';
 
-/** A random CPF with valid check digits (the local backend's fake CPF API "finds" any valid one). */
+/** Who the local fake registry says every CPF belongs to, unless `registry()` scripts that CPF (SH-IDVERIFY REQ-8). */
+export const REGISTRY_PERSON = { legalName: 'Maria Aparecida de Souza', birthDate: '1990-01-01' };
+export type RegistryMode = 'OK' | 'NOT_FOUND' | 'NO_NAME' | 'NO_BIRTH_DATE' | 'DOWN' | 'KEY_REFUSED' | 'NO_CREDITS';
+
+/** A generated CPF with valid check digits, nobody's on purpose. It only ever goes to the local fake registry. */
 export function randomCpf(): string {
   const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
   for (const n of [9, 10]) {
@@ -21,6 +25,16 @@ export function randomCpf(): string {
 
 export function formatCpf(cpf: string): string {
   return `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`;
+}
+
+/** A generated CNPJ with valid check digits (the fake CNPJ registry answers "active company" for any). */
+export function randomCnpj(): string {
+  const d = [...Array.from({ length: 8 }, () => Math.floor(Math.random() * 10)), 0, 0, 0, 1];
+  for (const weights of [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]]) {
+    const rest = weights.reduce((sum, w, i) => sum + w * d[i], 0) % 11;
+    d.push(rest < 2 ? 0 : 11 - rest);
+  }
+  return d.join('');
 }
 
 export interface Session {
@@ -52,8 +66,34 @@ export class Api {
     return (text && (text.startsWith('{') || text.startsWith('[')) ? JSON.parse(text) : text) as T;
   }
 
-  async register(user: { name: string; email: string; phone: string; cpf: string; locale?: string; inviteToken?: string }): Promise<void> {
+  async register(user: { name: string; email: string; phone: string; locale?: string; inviteToken?: string }): Promise<void> {
     await this.call('POST', '/public/users', { body: { locale: 'pt-BR', ...user, password: PASSWORD }, expect: [201] });
+  }
+
+  /** Status and parsed body of a call, for answers a test compares itself. */
+  async send<T = any>(method: string, path: string, opts: { token?: string; body?: unknown } = {}): Promise<{ status: number; body: T }> {
+    const res = await this.request.fetch(`${API_URL}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+      data: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    });
+    const text = await res.text();
+    return { status: res.status(), body: (text && /^[[{]/.test(text) ? JSON.parse(text) : text) as T };
+  }
+
+  /** Scripts the fake registry for one CPF. Never clears the others: somebody else may be using the same stack. */
+  async registry(cpf: string, mode: RegistryMode, person: { name?: string; birthDate?: string } = {}): Promise<void> {
+    await this.call('POST', '/local/fake/cpf/control', { body: { cpf, mode, ...person }, expect: [204] });
+  }
+
+  /** How often the backend asked the registry about this CPF. */
+  async registryCalls(cpf: string): Promise<number> {
+    return (await this.call<Record<string, number>>('GET', '/local/fake/cpf/control'))[cpf] ?? 0;
+  }
+
+  /** The signed-in CPF check, by default with the details the fake registry has. */
+  async verifyCpf(s: Session, cpf: string, typed: { legalName?: string; birthDate?: string } = REGISTRY_PERSON): Promise<{ status: number; body: any }> {
+    return this.send('POST', '/users/me/verify-cpf', { token: s.token, body: { cpf, ...typed } });
   }
 
   /** An internal (/internal/*) call with the local internal key; returns status and parsed body. */
@@ -84,7 +124,6 @@ export class Api {
       name: `${label} ${id.slice(-4)}`,
       email: `${label.toLowerCase().replace(/\W+/g, '.')}.${id}@local.gritaria.test`,
       phone: randomBrMobile().slice(3), // national format, as the web form sends it
-      cpf: randomCpf(),
       locale: opts.locale ?? 'pt-BR',
       ...(opts.inviteToken ? { inviteToken: opts.inviteToken } : {}),
     };
@@ -190,7 +229,7 @@ export class Api {
 }
 
 export interface LatLng { lat: number; lng: number }
-export interface TestUser extends Session { name: string; email: string; phone: string; cpf: string; locale: string }
+export interface TestUser extends Session { name: string; email: string; phone: string; locale: string }
 
 /** A short unique id for names, emails and place ids. */
 export function uniq(): string {
