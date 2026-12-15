@@ -41,9 +41,9 @@ test.describe('AI tagging of scraped businesses', () => {
     const at = remotePoint();
     const phones = [randomBrMobile(), randomBrMobile(), randomBrMobile()];
     await fake({ rules: [{
-      contains: `"name":"Oficina ${trade}`, // the business itself, not the check, which lists business names
-      answer: { tags: [], newTags: [{ name: english, ptName: portuguese, group: 'events', parent: 'photography',
-        customerWords: [portuguese, `conserto ${trade}`], confidence: 0.92 }] },
+      contains: `|Oficina ${trade}`,
+      newTag: { name: english, ptName: portuguese, group: 'events', parent: 'photography',
+        customerWords: [portuguese, `conserto ${trade}`], confidence: 0.92 },
     }] });
 
     await test.step('two businesses are not enough: proposed, not matched', async () => {
@@ -70,7 +70,9 @@ test.describe('AI tagging of scraped businesses', () => {
     await test.step('the AI never saw a phone, an address or a full URL', async () => {
       const { body } = await api.internal('GET', '/local/fake/claude/control');
       const mine = (body.userMessages as string[]).filter((m) => m.includes(trade));
-      expect(mine.length).toBeGreaterThanOrEqual(4); // three businesses and the check
+      // Businesses share a message when they are claimed together, so count names, not messages.
+      for (const n of ['Um', 'Dois', 'Tres']) expect(mine.some((m) => m.includes(`|Oficina ${trade} ${n}`))).toBe(true);
+      expect(mine.filter((m) => m.includes('proposedTag')).length).toBeGreaterThanOrEqual(1);
       for (const m of mine) {
         for (const secret of [...phones, 'Secreta', '/contato', String(at.lat)]) expect(m).not.toContain(secret);
       }
