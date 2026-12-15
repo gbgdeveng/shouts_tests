@@ -39,6 +39,7 @@ users and a random point in central Brazil, so runs don't see each other's data)
 | `escalation` | an unanswered shout's wave 2 (job run with the clock moved forward) reaches a provider and a prospect only inside the 1.5x radius, once; then the final stage |
 | `coverage` | a user in an uncovered (synthetic) city queues coverage; a fake worker claims, ingests and completes it |
 | `ai-fallback` | with the local fake AI provider down, tag proposal and enrichment still return keyword tags |
+| `ai-tagging` | SH-AITAGGING, against the backend's fake Claude API: three scraped businesses bring a trade the catalog lacks, it goes live by itself, a request in Portuguese reaches them by SMS, and it can be retired; with the AI down a prospect waits and is tagged after recovery; the AI never gets a phone or address |
 | `authz` | anonymous 401s, no cross-user account edits (IDOR), no accepting your own quote, outsiders can't read a chat or touch an order |
 | `account-delete` | SH-ACCTDELETE: delete from web settings (a wrong password shows the inline error and keeps the session); then the old access token, refresh and login are 401, the chat counterpart sees "Deleted user", re-signup with the same email works; `/account/delete` signed out shows the instructions (screenshots in `test-results/account-delete/`) |
 
