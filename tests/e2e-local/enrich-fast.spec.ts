@@ -49,8 +49,15 @@ async function writeNeed(page: Page, text: string, lang: Lang = 'PTBR'): Promise
   await expect(page.getByTestId('create-shout-basics')).toBeVisible({ timeout: 1000 });
 }
 
-async function answerBasics(page: Page): Promise<void> {
+/** Nobody gets past the basics without a place that was found. */
+async function answerPlace(page: Page): Promise<void> {
   await page.getByTestId('basics-location').fill('São Paulo, SP');
+  await page.getByTestId('basics-location').blur();
+  await expect(page.getByTestId('place-hint')).toContainText('São Paulo - SP');
+}
+
+async function answerBasics(page: Page): Promise<void> {
+  await answerPlace(page);
   await page.getByRole('radio', { name: '1 semana' }).click();
   await page.getByRole('radio', { name: 'R$ 100–500' }).click();
 }
@@ -108,7 +115,7 @@ test('normal AI: basics at once, only the new question, form filled in, one requ
   expect(await asked(api)).toEqual({ enrich: [text], tags: [text] });
 
   const shout = await post(page, api, customer);
-  expect(shout).toMatchObject({ title: `Pedido: ${text}`, category: 'HOME_REPAIR', locationLabel: 'São Paulo, SP', budgetMax: 500 });
+  expect(shout).toMatchObject({ title: `Pedido: ${text}`, category: 'HOME_REPAIR', locationLabel: 'São Paulo - SP', budgetMax: 500 });
   expect(shout.attributes).toMatchObject({ comodo: 'cozinha', leak_source: 'Do cano' });
   expect(shout.sentTagIds.length).toBeGreaterThan(0);
 });
@@ -153,6 +160,7 @@ test('slow AI: posting at once without tags still sends the AI tags', async ({ b
   const page = await openCreate(browser);
   const text = newText();
   await writeNeed(page, text);
+  await answerPlace(page);
   await page.getByTestId('basics-next').click();
   await expect(page.getByTestId('create-shout-form')).toBeVisible();
   const shout = await post(page, api, customer);
@@ -172,6 +180,7 @@ test('changed text: the old answer does not come back', async ({ browser, reques
   await page.waitForTimeout(2800); // the first answer is in by now
   await expect(page.getByTestId('ai-status')).toContainText('Estamos preparando');
   await expect(page.getByTestId('ai-status')).toHaveText('Sugestões prontas.');
+  await answerPlace(page);
   await page.getByTestId('basics-next').click();
   await page.getByText('Próximo →').click();
   await expect(titleBox(page)).toHaveValue(`Pedido: ${second}`);
@@ -193,6 +202,7 @@ test('no answer from our server at all: the customer still gets the form', async
   await page.route('**/shouts/enrich', (r) => r.abort());
   const text = newText();
   await writeNeed(page, text);
+  await answerPlace(page);
   await page.getByTestId('basics-next').click();
   await expect(titleBox(page)).toHaveValue(text);
   await expect(page.getByTestId('late-ai')).toContainText('Sem sugestões desta vez');
@@ -206,6 +216,7 @@ test('more tags: search with the keyboard; a late AI answer keeps the customer\'
   const tagRequests: string[] = [];
   page.on('request', (r) => { if (new URL(r.url()).pathname === '/public/tags') tagRequests.push(r.url()); });
   await writeNeed(page, newText());
+  await answerPlace(page);
   await page.getByTestId('basics-next').click();
   await page.getByText('Mais opções').click();
   await expect(page.getByTestId(/^tag-option-/)).toHaveCount(10);
@@ -254,6 +265,7 @@ for (const [width, height] of [[390, 760], [1280, 900]]) {
     await writeNeed(page, newText());
     expect(await box('create-shout-basics')).toEqual(first);
     await expect(page.getByTestId('ai-status')).toHaveText('Sugestões prontas.');
+    await answerPlace(page);
     await page.getByTestId('basics-next').click();
     await expect(page.getByTestId('create-shout-question')).toBeVisible();
     expect(await box('create-shout-question')).toEqual(first);
