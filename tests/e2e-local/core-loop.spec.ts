@@ -1,5 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
-import { Api, formatCpf, PASSWORD, randomCpf, Session } from './api';
+import { Api, formatCpf, PASSWORD, randomCpf, REGISTRY_PERSON, Session } from './api';
 
 /**
  * SH-E2ELOCAL: one end-to-end smoke of the Shouts core loop against the local stack (no AWS).
@@ -18,8 +18,8 @@ const customer = {
   name: 'Cliente E2E',
   email: `customer.${run}@local.gritaria.test`,
   phone: `119${run.slice(-7)}1`,
-  cpf: randomCpf(),
 };
+/** Signs up as a provider, so the fake registry checks the CPF with name and birth date (SH-IDVERIFY). */
 const provider = {
   name: 'Prestador E2E',
   email: `provider.${run}@local.gritaria.test`,
@@ -33,13 +33,18 @@ const SHOUT = {
 };
 const SE = { lat: -23.5505, lng: -46.6333 };
 
-async function registerViaWeb(page: Page, api: Api, user: typeof customer) {
+async function registerViaWeb(page: Page, api: Api, user: typeof customer & { cpf?: string }) {
   await page.goto('/create-account');
-  // Customer ("Preciso de Ajuda") is the default role; click it anyway in case the default changes.
-  await page.getByText(/^(preciso de ajuda|i need help)$/i).first().click();
-  const cpf = page.getByPlaceholder('000.000.000-00');
-  await cpf.fill(formatCpf(user.cpf));
-  await cpf.blur();
+  if (user.cpf) {
+    await page.getByText(/posso ajudar|i can help/i).first().click();
+    await page.getByTestId('cpf-form-cpf').fill(formatCpf(user.cpf));
+    await page.getByTestId('cpf-form-legal-name').fill(REGISTRY_PERSON.legalName);
+    await page.getByTestId('cpf-form-birth-date').fill('01/01/1990');
+    await page.getByText(/^(reparo doméstico|home repair)$/i).click();
+  } else {
+    // Customer ("Preciso de Ajuda") is the default role; click it anyway in case the default changes.
+    await page.getByText(/^(preciso de ajuda|i need help)$/i).first().click();
+  }
   await page.getByPlaceholder(/seu nome completo|full name/i).fill(user.name);
   await page.getByPlaceholder(/voce@email\.com|you@email\.com/i).fill(user.email);
   await page.getByPlaceholder(/\(11\) 99999-9999/).fill(user.phone);
@@ -77,7 +82,7 @@ async function registerViaWeb(page: Page, api: Api, user: typeof customer) {
 test('core loop: register -> shout -> match/invite -> quote -> accept -> order -> complete -> review -> notifications', async ({ browser, request }) => {
   const api = new Api(request);
 
-  // 1. Register both users through the web sign-up form (CPF verified by the local fake CPF API).
+  // 1. Register both users through the web sign-up form (the provider's CPF is checked by the local fake registry).
   const customerCtx = await browser.newContext();
   const providerCtx = await browser.newContext();
   const customerPage = await customerCtx.newPage();
@@ -91,9 +96,9 @@ test('core loop: register -> shout -> match/invite -> quote -> accept -> order -
   const c: Session = await api.login(customer.email);
   const p: Session = await api.login(provider.email);
 
-  // 2. Provider onboarding: provider flag, service area around central São Paulo, Plumbing tag.
+  // 2. Provider onboarding (the sign-up made the account a provider): service area around central São Paulo, Plumbing tag.
   await test.step('provider profile + tag (API)', async () => {
-    await api.call('PUT', '/users', { token: p.token, body: { isProvider: true } });
+    expect(await api.call('GET', '/users/me', { token: p.token })).toMatchObject({ isProvider: true, cpfVerified: true });
     await api.call('PUT', '/users/me/provider-profile', {
       token: p.token,
       body: {

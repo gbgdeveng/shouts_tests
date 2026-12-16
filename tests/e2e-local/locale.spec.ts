@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { Api, formatCpf, PASSWORD, randomCpf } from './api';
+import { Api, PASSWORD } from './api';
 
 /**
  * SH-LOCALE: the backend owns the user's language (users.locale, always pt-BR | en-US).
@@ -21,7 +21,6 @@ function freshUser(label: string) {
     name: `${label} ${id.slice(-4)}`,
     email: `${label.toLowerCase()}.${id}@local.gritaria.test`,
     phone: `119${id.slice(-8)}`,
-    cpf: randomCpf(),
   };
 }
 
@@ -89,9 +88,6 @@ test('web: signing up in English stores en-US; switching to PT in the app makes 
 
   await page.goto('/create-account');
   await page.getByText(/^i need help$/i).first().click();
-  const cpf = page.getByPlaceholder('000.000.000-00');
-  await cpf.fill(formatCpf(user.cpf));
-  await cpf.blur();
   await page.getByPlaceholder(/full name/i).fill(user.name);
   await page.getByPlaceholder(/you@email\.com/i).fill(user.email);
   await page.getByPlaceholder(/\(11\) 99999-9999/).fill(user.phone);

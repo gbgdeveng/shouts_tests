@@ -43,6 +43,9 @@ users and a random point in central Brazil, so runs don't see each other's data)
 | `ai-tagging` | SH-AITAGGING, against the backend's fake Claude API: three scraped businesses bring a trade the catalog lacks, it goes live by itself, a request in Portuguese reaches them by SMS, and it can be retired; with the AI down a prospect waits and is tagged after recovery; the AI never gets a phone or address |
 | `authz` | anonymous 401s, no cross-user account edits (IDOR), no accepting your own quote, outsiders can't read a chat or touch an order |
 | `account-delete` | SH-ACCTDELETE: delete from web settings (a wrong password shows the inline error and keeps the session); then the old access token, refresh and login are 401, the chat counterpart sees "Deleted user", re-signup with the same email works; `/account/delete` signed out shows the instructions (screenshots in `test-results/account-delete/`) |
+| `identity` | SH-IDVERIFY through the API: the CPF check (one answer for every mismatch, five tries, ten per CPF, registry down, incomplete record, CPF in use, old apps), provider and customer sign-up, the public lookups, what a customer sees of a provider before, with and after an order, and the verified marks (also for a CPF checked by the old rule, which it writes with `docker exec` into the stack's database, `SHOUTS_PG_PORT`) |
+| `identity-web` | the same in the web app, in pt-BR and en at 1280 and 390 px; `IDENTITY_SHOTS=<dir>` saves the screenshots |
+| `identity-signup-share` | skipped unless `CPF_SIGNUP_SHARE_E2E` is set (see below): a used-up sign-up share delays only CPF sign-ups |
 
 They rely on the backend's `local` profile hooks (shouts_manager CLAUDE.md, "Local stack"): the outbox (also for
 outreach SMS), the fixed local Twilio token (`LOCAL_TWILIO_AUTH_TOKEN`, `TWILIO_WEBHOOK_BASE_URL` to override), the
@@ -59,6 +62,17 @@ export OUTREACH_TEST_RECIPIENT=+5511900000000
 PROSPECTIVE_OUTREACH_SENDER=twilio TWILIO_API_BASE_URL=http://127.0.0.1:8099 TWILIO_ACCOUNT_SID=ACfake \
   TWILIO_MESSAGING_SERVICE_SID=MGfake SHOUTS_LOCAL_NO_WEB=1 make -C ../shouts_manager local-up
 npx playwright test -c playwright.local.config.ts outreach-test-mode
+```
+
+### Sign-up share of the CPF checks
+
+The backend must start with a small share; the number counts the last 24 hours, so earlier sign-ups use it up too.
+Run only this spec against it: the others sign up providers. `SHOUTS_BACKEND_LOG` is the backend's log file
+(default `../shouts_manager/.local/backend.log`).
+
+```bash
+CPF_LIMITS_SIGNUP_CALLS=2 SHOUTS_LOCAL_NO_WEB=1 make -C ../shouts_manager local-up
+CPF_SIGNUP_SHARE_E2E=2 npx playwright test -c playwright.local.config.ts identity-signup-share
 ```
 
 Known web issues the tests work around are marked `TODO(...)` in the spec and reported as `known-bug`

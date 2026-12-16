@@ -13,8 +13,8 @@ test.describe('Create Account Screen (/create-account)', () => {
   });
 
   test('renders role selection chips (customer / provider)', async ({ page }) => {
-    const customer = page.getByText(/cliente|customer|consumidor/i).first();
-    const provider = page.getByText(/prestador|provider/i).first();
+    const customer = page.getByText(/preciso de ajuda|i need help/i).first();
+    const provider = page.getByText(/posso ajudar|i can help/i).first();
     await expect(customer).toBeVisible();
     await expect(provider).toBeVisible();
   });
@@ -31,26 +31,27 @@ test.describe('Create Account Screen (/create-account)', () => {
 
   // ── Role selection ───────────────────────────────────────────────────────────
 
-  test('selecting customer role shows CPF field', async ({ page }) => {
-    const customerChip = page.getByText(/cliente|customer/i).first();
-    await customerChip.click();
-    const cpfField = page.getByPlaceholder(/cpf/i);
-    await expect(cpfField).toBeVisible({ timeout: 5_000 });
+  test('only the provider role asks for CPF, full legal name and birth date', async ({ page }) => {
+    const fields = ['cpf-form-cpf', 'cpf-form-legal-name', 'cpf-form-birth-date'];
+    await page.getByText(/preciso de ajuda|i need help/i).first().click();
+    for (const field of fields) await expect(page.getByTestId(field)).toHaveCount(0);
+    await page.getByText(/posso ajudar|i can help/i).first().click();
+    for (const field of fields) await expect(page.getByTestId(field)).toBeVisible({ timeout: 5_000 });
   });
 
   test('selecting provider role shows business toggle and category picker', async ({ page }) => {
-    const providerChip = page.getByText(/prestador|provider/i).first();
+    const providerChip = page.getByText(/posso ajudar|i can help/i).first();
     await providerChip.click();
     // Category picker should appear
-    const categorySection = page.getByText(/categoria principal|primary category|categoria/i).first();
+    const categorySection = page.getByText(/seu serviço principal|your primary service/i).first();
     await expect(categorySection).toBeVisible({ timeout: 5_000 });
   });
 
   test('provider role shows CPF / CNPJ toggle', async ({ page }) => {
-    const providerChip = page.getByText(/prestador|provider/i).first();
+    const providerChip = page.getByText(/posso ajudar|i can help/i).first();
     await providerChip.click();
-    const cpfOption = page.getByText(/CPF/i);
-    const cnpjOption = page.getByText(/CNPJ/i);
+    const cpfOption = page.getByText(/\(CPF\)/).first();
+    const cnpjOption = page.getByText(/\(CNPJ\)/).first();
     await expect(cpfOption).toBeVisible({ timeout: 5_000 });
     await expect(cnpjOption).toBeVisible({ timeout: 5_000 });
   });
@@ -58,9 +59,8 @@ test.describe('Create Account Screen (/create-account)', () => {
   // ── CPF validation ───────────────────────────────────────────────────────────
 
   test('CPF field masks input to XXX.XXX.XXX-XX format', async ({ page }) => {
-    const customerChip = page.getByText(/cliente|customer/i).first();
-    await customerChip.click();
-    const cpfInput = page.getByPlaceholder(/cpf/i);
+    await page.getByText(/posso ajudar|i can help/i).first().click();
+    const cpfInput = page.getByTestId('cpf-form-cpf');
     await cpfInput.fill('12345678901');
     const value = await cpfInput.inputValue();
     expect(value).toMatch(/\d{3}\.\d{3}\.\d{3}-\d{2}/);

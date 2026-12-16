@@ -282,7 +282,7 @@ test('a customer sees a provider\'s contact and legal name only while they have 
   expect(await api.status('GET', counterparty, { token: stranger.token })).toBe(403);
 
   // After a cancel the details are gone again.
-  await api.call('PUT', `/task-orders/${order.id}/cancel`, { token: customer.token, body: { reason: 'OTHER' } });
+  await api.call('PUT', `/task-orders/${order.id}/cancel`, { token: customer.token, body: { reason: 'No longer needed' } });
   expectPublicIdentity(await api.call('GET', identityPath, { token: customer.token }), provider);
   for (const token of [customer.token, provider.token]) expect(await api.status('GET', counterparty, { token })).toBe(403);
 });
