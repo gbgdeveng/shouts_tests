@@ -4,6 +4,7 @@ import { Api, LatLng, PASSWORD, remotePoint, TestUser, uniq } from './api';
 /** SH-WEBFIX3: a quote in the web app, from the provider's form to the customer's page, and after a cancelled order. */
 
 const SHOTS = process.env.WEBFIX_SHOTS;
+const NEXT_YEAR = new Date().getFullYear() + 1;
 const TEXT = {
   PTBR: {
     locale: 'pt-BR', send: 'Enviar Orçamento', sent: 'Proposta enviada com sucesso!', noProfile: /preencha antes seu perfil/, fill: 'Preencher meu perfil de profissional',
@@ -96,6 +97,10 @@ for (const [lang, width] of [['PTBR', 390], ['ENUS', 1280], ['PTBR', 1280], ['EN
       await page.getByText(t.send, { exact: true }).last().click();
       await page.getByPlaceholder(/descreva|describe/i).last().fill('Posso ir amanhã cedo.');
       await page.getByTestId('quote-price').fill('1.500,50');
+      await page.getByTestId('quote-availability').fill('2026-12-20');
+      await page.getByTestId('quote-submit').click();
+      await expect(page.getByTestId('quote-error')).toContainText(lang === 'PTBR' ? 'dd/mm/aaaa' : 'mm/dd/yyyy');
+      await page.getByTestId('quote-availability').fill(`${lang === 'PTBR' ? '20/02' : '02/20'}/${NEXT_YEAR}`);
       await shot(page, 'quote-form');
       await page.getByTestId('quote-submit').click();
       await expect(page.getByText(t.sent)).toBeVisible();
@@ -109,6 +114,8 @@ for (const [lang, width] of [['PTBR', 390], ['ENUS', 1280], ['PTBR', 1280], ['EN
     expect([again.status, again.body.error]).toEqual([409, 'QuoteAlreadySent']);
     const [quote] = await api.call<any[]>('GET', `/shouts/${shout.id}/quotes`, { token: customer.token });
     expect(quote).toMatchObject({ price: 1500.5, message: 'Posso ir amanhã cedo.', status: 'SUBMITTED' });
+    const day = new Date(quote.earliestAvailability);
+    expect([day.getFullYear(), day.getMonth() + 1, day.getDate()]).toEqual([NEXT_YEAR, 2, 20]);
 
     const page = await open(browser, lang, width, at, customer);
     await test.step('the customer reads it, nothing covers the name, and accepts', async () => {
