@@ -147,7 +147,10 @@ export class Api {
   }
 
   /** Turns a user into an available provider with one tag and a service area. */
-  async makeProvider(u: Session, at: LatLng, opts: { radiusKm?: number; tag?: string } = {}): Promise<void> {
+  async makeProvider(u: Session, at: LatLng, opts: { radiusKm?: number; tag?: string; unchecked?: boolean } = {}): Promise<void> {
+    // Nobody finds a provider without a checked CPF or CNPJ, and they can't quote (SH-WEBFIX3).
+    const own = await this.call('GET', '/users/me', { token: u.token });
+    if (!opts.unchecked && !own.cpfVerified && !own.cnpjVerified) expect((await this.verifyCpf(u, randomCpf())).status, 'CPF check').toBe(200);
     await this.call('PUT', '/users', { token: u.token, body: { isProvider: true } });
     await this.call('PUT', '/users/me/provider-profile', {
       token: u.token,

@@ -1,4 +1,5 @@
 import { Browser, expect, Locator, Page, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { Api, formatCpf, PASSWORD, randomBrMobile, randomCnpj, randomCpf, remotePoint, TestUser, uniq } from './api';
 
 /**
@@ -213,7 +214,7 @@ for (const lang of ['PTBR', 'ENUS'] as Lang[]) {
         // Marks on the public profile: a name that is on the page shows that it has loaded.
         const marks: [string, TestUser, boolean, boolean][] = [['cpf', verified, true, false], ['cnpj', company, false, true], ['contact-only', contactOnly, false, false]];
         for (const [what, provider, hasCpf, hasCnpj] of marks) {
-          await api.makeProvider(provider, at);
+          await api.makeProvider(provider, at, { unchecked: true });
           await page.goto(`/profile/${provider.userId}`);
           await expect(page.getByText(provider.name).first()).toBeVisible();
           await expect(page.getByTestId('badge-cpf-verified')).toHaveCount(hasCpf ? 1 : 0);
@@ -255,7 +256,11 @@ for (const lang of ['PTBR', 'ENUS'] as Lang[]) {
         await shot(page, 'order-provider-cpf', page.getByText(verified.email));
 
         for (const [what, provider] of [['cnpj', company], ['contact-only', contactOnly]] as const) {
+          // A provider needs a checked CPF or CNPJ to quote (SH-WEBFIX3). An order of a provider with neither is one from
+          // before that rule: quote with a CNPJ, then remove it.
+          if (what === 'contact-only') await api.call('POST', '/users/me/verify-cnpj', { token: provider.token, body: { cnpj: randomCnpj() } });
           const other = await api.orderFor(customer, provider, (await api.createShout(customer, at)).id);
+          if (what === 'contact-only') withoutCnpj(provider.userId);
           await details(other.id);
           await expect(page.getByText(provider.email)).toBeVisible();
           await expect(page.getByText(VERIFIED_MARK), `${what}: no verified mark`).toHaveCount(0);
@@ -283,4 +288,11 @@ for (const lang of ['PTBR', 'ENUS'] as Lang[]) {
       });
     });
   }
+}
+
+/** Takes the checked CNPJ away again, as for a provider whose order is older than the CPF-or-CNPJ rule. */
+function withoutCnpj(userId: string): void {
+  if (!/^[\w-]+$/.test(userId)) throw new Error('unexpected id');
+  execFileSync('docker', ['exec', `shouts-local-pg-${process.env.SHOUTS_PG_PORT || '5432'}`, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'root', '-d', 'shouts_manager', '-c',
+    `UPDATE users SET cnpj = NULL, cnpj_legal_name = NULL, cnpj_trade_name = NULL, cnpj_verified_at = NULL WHERE id = '${userId}'`]);
 }

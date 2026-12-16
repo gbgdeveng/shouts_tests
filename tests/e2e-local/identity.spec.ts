@@ -319,9 +319,10 @@ test('marks: verified only with a CPF under the new rule, the same everywhere', 
     await test.step(what, async () => {
       const person = await api.newUser('Marcada');
       await prepare(person);
-      await api.makeProvider(person, at);
-      const order = await reviewedOrder(api, customer, person, at);
-      await reviewedOrder(api, customer, person, at);
+      await api.makeProvider(person, at, { unchecked: true });
+      const findable = cpf || cnpj;
+      const order = findable ? await reviewedOrder(api, customer, person, at) : null;
+      if (findable) await reviewedOrder(api, customer, person, at);
       const marks = { cpfVerified: cpf, cnpjVerified: cnpj };
       const own = await me(api, person);
       expect(own, 'own record').toMatchObject(marks);
@@ -333,15 +334,15 @@ test('marks: verified only with a CPF under the new rule, the same everywhere', 
       for (const other of [open, profile]) {
         for (const field of ['cpf', 'cnpj', 'cpfName', 'cpfVerifiedAt', 'cnpjVerifiedAt', 'cnpjLegalName']) expect(other[field] ?? null, field).toBeNull();
       }
-      const identity = await api.call('GET', `/task-orders/${order.id}/counterparty-identity`, { token: customer.token });
-      expect(identity, 'order').toMatchObject({ ...marks, identityType: cpf ? 'CPF' : cnpj ? 'CNPJ' : 'UNVERIFIED' });
+      const identity = order && await api.call('GET', `/task-orders/${order.id}/counterparty-identity`, { token: customer.token });
+      if (identity) expect(identity, 'order').toMatchObject({ ...marks, identityType: cpf ? 'CPF' : cnpj ? 'CNPJ' : 'UNVERIFIED' });
       if (cnpj) expect(identity.document).toMatch(/^\*\*\.\d{3}\.\d{3}\/0001-\*\*$/);
       const providerProfile = await api.call('GET', '/users/me/provider-profile', { token: person.token });
       expect(providerProfile.verificationStatus ?? null, 'own provider profile').toBe(cpf ? 'VERIFIED' : null);
       const highlighted: any[] = await api.call('GET', `/public/providers/highlighted?lat=${at.lat}&lng=${at.lng}&limit=20`);
       const card = highlighted.find((p) => p.userId === person.userId);
-      expect(card, 'among the highlighted providers').toBeTruthy();
-      expect(card.badgeKey ?? null, 'badge').toBe(cpf ? 'VERIFIED' : null);
+      expect(!!card, 'among the highlighted providers').toBe(findable);
+      expect(card?.badgeKey ?? null, 'badge').toBe(cpf ? 'VERIFIED' : null);
       if (what === 'CPF by the old rule') {
         expect((await api.verifyCpf(person, oldCpf)).status, 'can do the new check').toBe(200);
         expect(await me(api, person)).toMatchObject({ cpfVerified: true, cpfName: 'Maria A*** S***' });
