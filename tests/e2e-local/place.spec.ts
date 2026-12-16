@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, Page, test } from '@playwright/test';
 import { Api, PASSWORD, TestUser } from './api';
 
@@ -37,6 +38,11 @@ async function login(page: Page, user: TestUser): Promise<void> {
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toMatch(/^\/dashboard/);
 }
 
+/** Why a city is queued for scraping; empty when it isn't known. */
+const scrapeReason = (cityKey: string): string =>
+  execFileSync('docker', ['exec', `shouts-local-pg-${process.env.SHOUTS_PG_PORT || '5432'}`, 'psql', '-tA', '-U', 'root', '-d', 'shouts_manager',
+    '-c', `SELECT request_reason FROM scrape_coverage WHERE city_key = '${cityKey}'`]).toString().trim();
+
 const shoutsOf = async (api: Api, u: TestUser): Promise<any[]> => api.call('GET', '/shouts', { token: u.token });
 
 test('create: the typed place is shown to check, unknown ones are asked again, and the shout gets the real point', async ({ page, request }) => {
@@ -74,6 +80,30 @@ test('create: the typed place is shown to check, unknown ones are asked again, a
   await page.waitForURL(/\/dashboard\/shouts$/);
   const shout = (await shoutsOf(api, customer)).find((s) => s.title.includes('do lugar'));
   expect(shout).toMatchObject({ ...COHAMA, locationLabel: 'Cohama, São Luís - MA' });
+});
+
+test('"use my location": the shout names its city, and the city is queued for scraping ahead of others', async ({ browser, request }) => {
+  const api = new Api(request);
+  const name = `Vila ${Array.from({ length: 8 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('')}`;
+  const at = { latitude: -4.2, longitude: -45.3 };
+  const context = await browser.newContext({ locale: 'pt-BR', geolocation: at, permissions: ['geolocation'] });
+  const page = await context.newPage();
+  await page.route('https://nominatim.openstreetmap.org/**', (r) =>
+    r.fulfill({ json: { address: { suburb: 'Centro', town: name, state: 'Maranhão', 'ISO3166-2-lvl4': 'BR-MA' } } }));
+  await login(page, customer);
+  await page.goto('/dashboard/shouts/create');
+  await page.getByPlaceholder(/vazamento na pia hoje/).fill('Consertar vazamento na pia daqui');
+  await page.getByText('Próximo →').click();
+  await page.getByLabel('Usar minha localização').click();
+  await expect(page.getByTestId('basics-location')).toHaveValue(`${name} - MA`);
+  await page.getByTestId('basics-next').click();
+  await expect(page.getByTestId('create-shout-form')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('post-shout').click();
+  await page.waitForURL(/\/dashboard\/shouts$/);
+  const shout = (await shoutsOf(api, customer)).find((s) => s.title.includes('pia daqui'));
+  expect(shout).toMatchObject({ locationLat: at.latitude, locationLng: at.longitude, locationLabel: `${name} - MA` });
+  await expect.poll(() => scrapeReason(`ma:${name.toLowerCase()}`)).toBe('SHOUT');
+  await context.close();
 });
 
 test('edit: a new place moves the shout; an unknown one is not saved', async ({ page, request }) => {
