@@ -59,6 +59,8 @@ test('prospect outreach: SMS -> landing -> claim; STOP suppresses; re-ingest ski
       const list: any[] = await api.call('GET', '/shouts/recommended/mine', { token: claimant.token });
       return list.some((x) => (x.shoutId ?? x.id ?? x.shout?.id) === shout.id);
     });
+    // SH-WEBFIX3: the stricter quote rules let an invited business answer, also when the shout isn't public.
+    await api.call('POST', `/shouts/${shout.id}/quotes`, { token: claimant.token, body: { price: 180 }, expect: [201] });
   });
 
   await test.step('STOP from prospect B (signed Twilio webhook) suppresses the number', async () => {

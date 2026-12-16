@@ -177,7 +177,7 @@ for (const lang of ['PTBR', 'ENUS'] as Lang[]) {
         await submit.click();
         await page.waitForURL(/\/verify-email/);
         const session = await api.login(signup.email);
-        expect(await api.call('GET', '/users/me', { token: session.token })).toMatchObject({ isProvider: true, cpfVerified: true, name: signup.name });
+        expect(await api.call('GET', '/users/me', { token: session.token })).toMatchObject({ isProvider: true, cpfVerified: true, name: signup.name, displayName: signup.name });
         await page.context().close();
       });
 
